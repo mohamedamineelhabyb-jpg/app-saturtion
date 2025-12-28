@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Picture Editor</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:Arial}
+body{background:linear-gradient(135deg,#1a1a2e,#16213e);min-height:100vh;display:flex;justify-content:center;align-items:center}
+.container{background:#0f0f23;width:100%;max-width:400px;border-radius:15px;overflow:hidden;padding:15px;}
+.header{background:linear-gradient(135deg,#1e3c72,#2a5298);color:#fff;text-align:center;padding:10px;border-radius:10px;}
+button{background:#2a5298;color:#fff;border:none;padding:10px 20px;border-radius:25px;cursor:pointer;width:100%;margin:5px 0;}
+.preview{width:100%;height:250px;background:#1a1a2e;border-radius:10px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;}
+canvas{cursor:grab;}
+.controls,.actions{display:none;}
+label{color:#fff;font-size:12px;display:block;margin-top:10px;}
+input[type=range]{width:100%;}
+.actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:10px;}
+.actions button{flex:1;font-size:12px;}
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#000;color:#fff;padding:10px 20px;border-radius:20px;opacity:0;transition:.3s;}
+.toast.show{opacity:1;}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header"><h3>تحرير الصور</h3></div>
+
+  <input type="file" id="fileInput" accept="image/*" hidden>
+  <button onclick="document.getElementById('fileInput').click()">📷 اختيار صورة</button>
+
+  <div class="preview" id="preview"><span style="color:#777;">اختر صورة</span></div>
+
+  <div class="controls" id="controls">
+    <label>تشبع</label><input type="range" id="sat" min="0" max="200" value="100">
+    <label>سطوع</label><input type="range" id="bri" min="0" max="200" value="100">
+    <label>تباين</label><input type="range" id="con" min="0" max="200" value="100">
+    <label>Hue</label><input type="range" id="hue" min="0" max="360" value="0">
+  </div>
+
+  <div class="actions" id="actions">
+    <button onclick="saveImage()">💾 حفظ</button>
+    <button onclick="resetFilters()">🔄 إعادة</button>
+    <button onclick="preset()">✨ مشبع</button>
+    <button onclick="iphoneFilter()">📱 iPhone</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let img = new Image();
+let canvas, ctx;
+let ox=0, oy=0, scale=1, drag=false, sx, sy;
+let drawW, drawH;
+
+const fileInput = document.getElementById('fileInput');
+const preview = document.getElementById('preview');
+const controls = document.getElementById('controls');
+const actions = document.getElementById('actions');
+
+fileInput.addEventListener('change', e => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev){
+    img.onload = initCanvas;
+    img.src = ev.target.result;
+  }
+  reader.readAsDataURL(file);
+});
+
+function initCanvas(){
+  preview.innerHTML='';
+  canvas = document.createElement('canvas');
+  ctx = canvas.getContext('2d');
+  canvas.width = preview.clientWidth;
+  canvas.height = preview.clientHeight;
+
+  const ratio = Math.min(canvas.width/img.width, canvas.height/img.height);
+  drawW = img.width*ratio;
+  drawH = img.height*ratio;
+  ox=(canvas.width-drawW)/2;
+  oy=(canvas.height-drawH)/2;
+  scale=1;
+
+  preview.appendChild(canvas);
+  controls.style.display='block';
+  actions.style.display='flex';
+  enablePanZoom();
+  applyFilters();
+}
+
+// تطبيق التعديلات
+function applyFilters(){
+  ctx.setTransform(scale,0,0,scale,ox,oy);
+  ctx.clearRect(-ox/scale,-oy/scale,canvas.width/scale,canvas.height/scale);
+  ctx.filter = `saturate(${document.getElementById('sat').value}%) 
+                brightness(${document.getElementById('bri').value}%) 
+                contrast(${document.getElementById('con').value}%) 
+                hue-rotate(${document.getElementById('hue').value}deg)`;
+  ctx.drawImage(img,0,0,drawW,drawH);
+}
+
+['sat','bri','con','hue'].forEach(id=>{
+  document.getElementById(id).addEventListener('input', applyFilters);
+});
+
+// إعادة التعديلات
+function resetFilters(){
+  document.getElementById('sat').value=100;
+  document.getElementById('bri').value=100;
+  document.getElementById('con').value=100;
+  document.getElementById('hue').value=0;
+  scale=1;
+  ox=(canvas.width-drawW)/2; oy=(canvas.height-drawH)/2;
+  applyFilters();
+  showToast('تمت إعادة التعديلات');
+}
+
+// فلتر مشبع
+function preset(){document.getElementById('sat').value=150; document.getElementById('bri').value=110; document.getElementById('con').value=120; applyFilters();}
+
+// فلتر iPhone
+function iphoneFilter(){document.getElementById('sat').value=140; document.getElementById('bri').value=105; document.getElementById('con').value=115; document.getElementById('hue').value=5; applyFilters();}
+
+// Zoom + Pan
+function enablePanZoom(){
+  canvas.onwheel = e => { e.preventDefault(); scale*=e.deltaY<0?1.1:0.9; scale=Math.min(Math.max(0.5,scale),4); applyFilters(); }
+  canvas.onmousedown = e => { drag=true; sx=e.offsetX-ox; sy=e.offsetY-oy; }
+  canvas.onmousemove = e => { if(!drag) return; ox=e.offsetX-sx; oy=e.offsetY-sy; applyFilters(); }
+  window.onmouseup = ()=>drag=false;
+}
+
+// حفظ الصورة بالحجم الأصلي (في المتصفح: تنزيل)
+function saveImage(){
+  if(!img) return showToast('لا توجد صورة');
+  const c = document.createElement('canvas');
+  c.width = img.width;
+  c.height = img.height;
+  const x = c.getContext('2d');
+  x.filter = `saturate(${document.getElementById('sat').value}%) 
+              brightness(${document.getElementById('bri').value}%) 
+              contrast(${document.getElementById('con').value}%) 
+              hue-rotate(${document.getElementById('hue').value}deg)`;
+  x.drawImage(img,0,0,img.width,img.height);
+
+  const link = document.createElement('a');
+  link.href = c.toDataURL('image/png');
+  link.download = `edited-${Date.now()}.png`;
+  link.click();
+  showToast('تم حفظ الصورة');
+}
+
+// Toast
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),3000);
+}
+</script>
+</body>
+</html>
